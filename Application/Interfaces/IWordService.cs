@@ -11,7 +11,14 @@ public  interface IWordService
 
     Task <WordResponse?> PatchAsync(Guid userId, Guid id, WordPatchRequest req);
     Task <bool> DeleteAsync(Guid userId, Guid id);
-    Task<string> ExportCsvAsync(Guid userId, string language);
+    Task<IReadOnlyList<WordResponse>> ListAsync(Guid userId, string? language, string? category);
+    Task<IReadOnlyList<string>> GetCategoriesAsync(Guid userId);
+    Task<string> ExportCsvAsync(
+        Guid userId,
+        string language,
+        string? category,
+        string? translationLanguage,
+        bool quizlet);
 
 
 }

@@ -11,17 +11,14 @@ builder.Services.AddJwtAuthentication(builder.Configuration);
 var app = builder.Build();
 
 app.UseLangSaverExceptions();
-app.UseAuthentication(); 
-app.UseAuthorization(); 
+app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
 
-app.MapAuthEndpoints(); 
+app.MapAuthEndpoints();
 app.MapWordsEndpoints();
 
 app.Run();
 
 
-
-
-
-
- 
+public partial class Program { }

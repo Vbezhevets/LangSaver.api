@@ -15,3 +15,4 @@ obj/
 
 # Local environment settings (не отправляем на GitHub)
 appsettings.Development.json
+*.swo

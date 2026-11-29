@@ -17,7 +17,7 @@ public class LibreTranslateService : ITranslatorService
         _apiKey = configuration["LibreTranslate:ApiKey"] ?? "";
     }
 
-    public async Task<string?> TranslateAsync(
+    public async Task<TranslatorResult> TranslateAsync(
         string text,
         string fromLanguage,
         string toLanguage)
@@ -54,7 +54,11 @@ Console.WriteLine($"To: {toLanguage}");
         if (result == null || string.IsNullOrWhiteSpace(result.TranslatedText))
             throw new Exception($"LibreTranslate returned empty result. Body: {responseBody}");
 
-        return result.TranslatedText;
+        var detectedLanguage = result.DetectedLanguage?.Language;
+
+        return new TranslatorResult(
+            result.TranslatedText,
+            string.IsNullOrWhiteSpace(detectedLanguage) ? fromLanguage : detectedLanguage);
     }
 
     private class LibreTranslateRequest
@@ -79,6 +83,15 @@ Console.WriteLine($"To: {toLanguage}");
     {
         [JsonPropertyName("translatedText")]
         public string TranslatedText { get; set; } = "";
+
+        [JsonPropertyName("detectedLanguage")]
+        public DetectedLanguageResponse? DetectedLanguage { get; set; }
+    }
+
+    private class DetectedLanguageResponse
+    {
+        [JsonPropertyName("language")]
+        public string Language { get; set; } = "";
     }
 }
 

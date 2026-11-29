@@ -27,13 +27,13 @@ public class WordService : IWordService
         if (existingWord != null)
             throw new Exception($"Word already exists with id {existingWord.Id}");
 
-        var translatedText = !string.IsNullOrWhiteSpace(request.Translation) ?
-            request.Translation
-            : await _translator.TranslateAsync(
+        var translatedText = !string.IsNullOrWhiteSpace(request.Translation)
+            ? request.Translation
+            : (await _translator.TranslateAsync(
                 request.Term,
                 request.FromLanguage,
                 request.ToLanguage
-        );
+            )).TranslatedText;
 
         if (string.IsNullOrWhiteSpace(translatedText))
             throw new TranslationFailedException("Translation failed");
@@ -123,6 +123,7 @@ public class WordService : IWordService
     public async Task<bool> DeleteAsync(Guid userId, Guid id)
     {
         var existingWord = await _db.Words
+            .Include(w => w.Translations)
             .FirstOrDefaultAsync(w =>
                 w.UserId == userId &&
                 w.Id == id);
@@ -130,10 +131,54 @@ public class WordService : IWordService
         if (existingWord == null)
             return false;
 
+        existingWord.Translations.Clear();
+
         _db.Words.Remove(existingWord);
         await _db.SaveChangesAsync();
 
         return true;
+    }
+
+    public async Task<IReadOnlyList<WordResponse>> ListAsync(
+        Guid userId,
+        string? language,
+        string? category)
+    {
+        var normalizedLanguage = string.IsNullOrWhiteSpace(language)
+            ? null
+            : language.Trim().ToLowerInvariant();
+        var normalizedCategory = string.IsNullOrWhiteSpace(category)
+            ? null
+            : category.Trim();
+
+        var query = _db.Words
+            .AsNoTracking()
+            .Include(w => w.Translations)
+            .Where(w => w.UserId == userId);
+
+        if (normalizedLanguage != null)
+            query = query.Where(w => w.Language == normalizedLanguage);
+
+        if (normalizedCategory != null)
+            query = query.Where(w => w.Category == normalizedCategory);
+
+        var words = await query
+            .OrderBy(w => w.Category)
+            .ThenBy(w => w.Term)
+            .ToListAsync();
+
+        return words.Select(ToResponse).ToList();
+    }
+
+    public async Task<IReadOnlyList<string>> GetCategoriesAsync(Guid userId)
+    {
+        return await _db.Words
+            .AsNoTracking()
+            .Where(w => w.UserId == userId && w.Category != null && w.Category != "")
+            .Select(w => w.Category!)
+            .Distinct()
+            .OrderBy(category => category)
+            .ToListAsync();
     }
 
     private async Task<Word?> FindExistingWord(Guid userId, IWordLookupRequest request)
@@ -194,28 +239,52 @@ public class WordService : IWordService
                 .ToList()
         );
     }
-public async Task<string> ExportCsvAsync(Guid userId, string language)
+public async Task<string> ExportCsvAsync(
+    Guid userId,
+    string language,
+    string? category,
+    string? translationLanguage,
+    bool quizlet)
 {
     var normalizedLanguage = language.Trim().ToLowerInvariant();
+    var normalizedCategory = string.IsNullOrWhiteSpace(category) ? null : category.Trim();
+    var normalizedTranslationLanguage = string.IsNullOrWhiteSpace(translationLanguage)
+        ? null
+        : translationLanguage.Trim().ToLowerInvariant();
 
-    var words = await _db.Words
+    var query = _db.Words
         .AsNoTracking()
         .Include(w => w.Translations)
         .Where(w =>
             w.UserId == userId &&
-            w.Language == normalizedLanguage)
+            w.Language == normalizedLanguage);
+
+    if (normalizedCategory != null)
+        query = query.Where(w => w.Category == normalizedCategory);
+
+    var words = await query
         .OrderBy(w => w.Category)
         .ThenBy(w => w.Term)
         .ToListAsync();
 
     var csv = new StringBuilder();
 
-    csv.AppendLine("Term,Translation,TranslationLanguage,Category");
+    if (!quizlet)
+        csv.AppendLine("Term,Translation,TranslationLanguage,Category");
 
     foreach (var word in words)
     {
-        if (word.Translations.Count == 0)
+        var translations = normalizedTranslationLanguage == null
+            ? word.Translations
+            : word.Translations
+                .Where(t => t.Language == normalizedTranslationLanguage)
+                .ToList();
+
+        if (translations.Count == 0)
         {
+            if (quizlet)
+                continue;
+
             csv.AppendLine(string.Join(",",
                 EscapeCsv(word.Term),
                 "",
@@ -226,14 +295,15 @@ public async Task<string> ExportCsvAsync(Guid userId, string language)
             continue;
         }
 
-        foreach (var translation in word.Translations)
+        foreach (var translation in translations)
         {
-            csv.AppendLine(string.Join(",",
-                EscapeCsv(word.Term),
-                EscapeCsv(translation.Term),
-                EscapeCsv(translation.Language),
-                EscapeCsv(word.Category)
-            ));
+            csv.AppendLine(quizlet
+                ? string.Join(",", EscapeCsv(word.Term), EscapeCsv(translation.Term))
+                : string.Join(",",
+                    EscapeCsv(word.Term),
+                    EscapeCsv(translation.Term),
+                    EscapeCsv(translation.Language),
+                    EscapeCsv(word.Category)));
         }
     }
 

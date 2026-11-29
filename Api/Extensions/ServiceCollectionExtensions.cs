@@ -21,6 +21,10 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddLangSaverServices(this IServiceCollection services)
     {
         services.AddAuthorization(); //регистрируем стандартный сервис -лайфтайм уже внутри потому что стандартный сервис от asp
+        services.AddCors(options => options.AddDefaultPolicy(policy => policy
+            .AllowAnyOrigin()
+            .AllowAnyHeader()
+            .AllowAnyMethod()));
         services.AddScoped<IWordService, WordService>();
         services.AddHttpClient<ITranslatorService, LibreTranslateService>((serviceProvider, client) =>
         {
@@ -31,7 +35,6 @@ public static class ServiceCollectionExtensions
             client.BaseAddress = new Uri(baseUrl);
         });
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
-        services.AddHttpClient<ITranslatorService, LibreTranslateService>();
         services.AddSingleton<JwtService>(); // создается раз содержит только конфигурацию
 
         return services;
@@ -44,18 +47,18 @@ public static class ServiceCollectionExtensions
             .GetSection("JwtSettings")
             .Get<JwtSettings>()
             ?? throw new InvalidOperationException("JwtSettings section is missing.");
-    
+
     services
         .AddAuthentication("Bearer")
         .AddJwtBearer("Bearer", options => // creating rules what to check
         {
             options.TokenValidationParameters = new ()
             {
-                ValidateIssuer = true, 
+                ValidateIssuer = true,
                 ValidateAudience = true,
                 ValidateLifetime = true,
                 ValidateIssuerSigningKey = true,
-                
+
                 ValidIssuer = jwtSettings.Issuer,
                 ValidAudience = jwtSettings.Audience,
                 IssuerSigningKey = new SymmetricSecurityKey(
